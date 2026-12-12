@@ -33,7 +33,6 @@ public class DenialAuditFilter extends OncePerRequestFilter {
             try {
                 recordDenial(request, status);
             } catch (Exception ignored) {
-                // Denial audit must never alter the response the client already received.
             }
         }
     }

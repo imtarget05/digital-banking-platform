@@ -29,7 +29,7 @@ public class SecurityConfig {
     SecurityFilterChain securityFilterChain(HttpSecurity http, DenialAuditFilter denialAudit) throws Exception {
         return http.csrf(csrf -> csrf.disable())
             .cors(cors -> {})
-            .addFilterBefore(denialAudit, org.springframework.security.web.context.SecurityContextPersistenceFilter.class)
+            .addFilterAfter(denialAudit, org.springframework.security.web.context.SecurityContextPersistenceFilter.class)
             .authorizeHttpRequests(auth -> auth
                 .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                 .requestMatchers("/api/health").permitAll()
