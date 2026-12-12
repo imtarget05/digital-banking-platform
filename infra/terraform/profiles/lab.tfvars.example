@@ -1,0 +1,6 @@
+profile = "lab"
+resource_suffix = "lab001"
+enable_cloud_resources = false
+enable_managed_postgres = false
+enable_event_hubs = false
+enable_cloudflare_rules = false

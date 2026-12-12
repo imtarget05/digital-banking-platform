@@ -1,0 +1,92 @@
+# Default values for digital-banking Helm chart.
+replicaCount: 1
+
+image:
+  repository: digital-banking-platform
+  pullPolicy: IfNotPresent
+  tag: "ci"
+
+nameOverride: ""
+fullnameOverride: ""
+
+service:
+  type: ClusterIP
+  port: 8080
+  targetPort: 8084
+
+ingress:
+  enabled: false
+  className: nginx
+  annotations: {}
+  hosts:
+    - host: banking.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+resources: {}
+  # limits:
+  #   cpu: 500m
+  #   memory: 512Mi
+  # requests:
+  #   cpu: 100m
+  #   memory: 256Mi
+
+autoscaling:
+  enabled: false
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70
+
+podSecurityContext: {}
+  # fsGroup: 2000
+
+securityContext: {}
+  # capabilities:
+  #   drop:
+  #     - ALL
+  # runAsNonRoot: true
+  # runAsUser: 1000
+
+serviceAccount:
+  create: true
+  automount: true
+
+networkPolicy:
+  enabled: true
+
+livenessProbe:
+  httpGet:
+    path: /api/health
+    port: 8084
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  httpGet:
+    path: /api/health
+    port: 8084
+  initialDelaySeconds: 5
+  periodSeconds: 10
+  timeoutSeconds: 3
+  failureThreshold: 3
+
+startupProbe:
+  httpGet:
+    path: /api/health
+    port: 8084
+  initialDelaySeconds: 5
+  periodSeconds: 5
+  timeoutSeconds: 3
+  failureThreshold: 30
+
+env:
+  OIDC_ISSUER_URI: ""
+  OIDC_AUDIENCE: ""
+  DATABASE_URL: ""
+  DATABASE_USER: ""
+  DATABASE_PASSWORD: ""
+  LOCAL_JWT_HS256_ENABLED: "false"

@@ -1,0 +1,147 @@
+name: Banking CI
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: banking
+          POSTGRES_USER: banking
+          POSTGRES_PASSWORD: banking
+        ports: [5434:5432]
+        options: >-
+          --health-cmd "pg_isready -U banking"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Maven verify on PostgreSQL
+        env:
+          DATABASE_URL: jdbc:postgresql://localhost:5434/banking
+          DATABASE_USER: banking
+          DATABASE_PASSWORD: banking
+        run: |
+          mkdir -p reports
+          ./mvnw --batch-mode verify
+          cp target/surefire-reports/TEST-*.xml reports/
+      - name: Build API image
+        run: docker build -t digital-banking-platform:ci .
+      - name: API health and transaction recovery
+        run: |
+          local_secret='ci-only-local-hs256-secret-0123456789abcdef'
+          make_token() {
+            python3 - "$1" "$local_secret" <<'PY'
+          import base64, hashlib, hmac, json, sys, time
+          enc=lambda value: base64.urlsafe_b64encode(value).rstrip(b'=').decode()
+          now=int(time.time())
+          header=enc(json.dumps({'alg':'HS256','typ':'JWT'},separators=(',',':')).encode())
+          claims=enc(json.dumps({'iss':'https://local.test/issuer','aud':'banking-api','sub':sys.argv[1],
+              'roles':['CUSTOMER'],'iat':now,'exp':now+300},separators=(',',':')).encode())
+          signing=f'{header}.{claims}'.encode()
+          signature=enc(hmac.new(sys.argv[2].encode(),signing,hashlib.sha256).digest())
+          print(f'{header}.{claims}.{signature}')
+          PY
+          }
+          source_token=$(make_token ci-source)
+          destination_token=$(make_token ci-destination)
+          docker run -d --name banking-api-ci --network host \
+            -e DATABASE_URL=jdbc:postgresql://127.0.0.1:5434/banking \
+            -e DATABASE_USER=banking -e DATABASE_PASSWORD=banking \
+            -e OIDC_ISSUER_URI=https://local.test/issuer -e OIDC_AUDIENCE=banking-api \
+            -e LOCAL_JWT_HS256_SECRET="$local_secret" \
+            -e LOCAL_JWT_HS256_ENABLED=true \
+            digital-banking-platform:ci
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:8084/api/health && break
+            sleep 2
+          done
+          curl --fail --silent http://127.0.0.1:8084/api/health
+          source_id=$(curl --fail --silent -H "Authorization: Bearer $source_token" -H 'Content-Type: application/json' -d '{"customerId":"ignored","openingBalance":100.00,"currency":"VND"}' http://127.0.0.1:8084/api/accounts | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          destination_id=$(curl --fail --silent -H "Authorization: Bearer $destination_token" -H 'Content-Type: application/json' -d '{"customerId":"ignored","openingBalance":0.00,"currency":"VND"}' http://127.0.0.1:8084/api/accounts | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+          transfer_id=$(curl --fail --silent -H "Authorization: Bearer $source_token" -H 'Content-Type: application/json' -H 'Idempotency-Key: hosted-ci-transfer' -d "{\"sourceAccountId\":\"$source_id\",\"destinationAccountId\":\"$destination_id\",\"amount\":25.00}" http://127.0.0.1:8084/api/transfers | python3 -c 'import json,sys; print(json.load(sys.stdin)["transferId"])')
+          python3 - "$source_token" "$destination_token" "$source_id" "$destination_id" <<'PY'
+          import json,sys,urllib.request
+          for token, account_id, expected in ((sys.argv[1],sys.argv[3],75),(sys.argv[2],sys.argv[4],25)):
+              request=urllib.request.Request('http://127.0.0.1:8084/api/accounts/'+account_id,
+                  headers={'Authorization':'Bearer '+token})
+              account=json.load(urllib.request.urlopen(request))
+              assert float(account['balance'])==expected
+          PY
+          docker restart banking-api-ci
+          for attempt in $(seq 1 60); do
+            curl --fail --silent http://127.0.0.1:8084/api/health >/dev/null && break
+            sleep 2
+          done
+          curl --fail --silent -H "Authorization: Bearer $source_token" "http://127.0.0.1:8084/api/transfers/$transfer_id" | python3 -c 'import json,sys; assert json.load(sys.stdin)["status"]=="completed"'
+          python3 - "$source_token" "$source_id" <<'PY'
+          import json,sys,urllib.request
+          request=urllib.request.Request('http://127.0.0.1:8084/api/accounts/'+sys.argv[2],
+              headers={'Authorization':'Bearer '+sys.argv[1]})
+          assert float(json.load(urllib.request.urlopen(request))['balance'])==75
+          PY
+      - name: Terraform validation
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+          terraform_wrapper: false
+      - run: terraform fmt -check -recursive
+        working-directory: infra/terraform
+      - run: terraform init -backend=false -input=false && terraform validate
+        working-directory: infra/terraform
+      - name: Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          format: json
+          output: reports/trivy-fs.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Trivy image scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: image
+          image-ref: digital-banking-platform:ci
+          format: json
+          output: reports/trivy-image.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Trivy Terraform config scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: config
+          scan-ref: infra/terraform
+          format: json
+          output: reports/trivy-config.json
+          severity: HIGH,CRITICAL
+          exit-code: '1'
+      - name: Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        with:
+          config-path: .gitleaks.toml
+          args: --verbose --report-format json --report-path reports/gitleaks.json
+        continue-on-error: true
+      - name: Generate SBOM (Syft)
+        uses: anchore/sbom-action@v0
+        with:
+          image: digital-banking-platform:ci
+          output-file: reports/sbom.spdx.json
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: banking-ci-reports
+          path: reports/
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Remove API test container
+        if: always()
+        run: docker rm -f banking-api-ci || true

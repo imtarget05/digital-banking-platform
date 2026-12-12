@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: digital-banking
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: banking-secrets
+  namespace: digital-banking
+type: Opaque
+stringData:
+  # Populate from approved secret manager; do not commit real values.
+  database-url: "REPLACE_WITH_JDBC_URL"
+  database-user: "REPLACE_WITH_DB_USER"
+  database-password: "REPLACE_WITH_DB_PASSWORD"

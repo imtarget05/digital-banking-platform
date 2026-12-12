@@ -1,0 +1,6 @@
+apiVersion: v2
+name: digital-banking
+description: Digital Banking Platform - enterprise backend Helm chart
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

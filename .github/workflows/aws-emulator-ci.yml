@@ -1,0 +1,150 @@
+name: AWS Emulator local profile
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'infra/aws-emulator/**'
+      - 'scripts/*aws*'
+      - 'AWS_*EMULATOR*.md'
+      - 'AWS_COMPATIBILITY_MATRIX.md'
+      - '.github/workflows/aws-emulator-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  emulator-acceptance:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: banking
+          POSTGRES_USER: banking
+          POSTGRES_PASSWORD: banking
+        ports: ['5434:5432']
+        options: >-
+          --health-cmd "pg_isready -U banking"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AWS_REGION: us-east-1
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_ENDPOINT_URL: https://127.0.0.1:9297
+      AWS_EC2_METADATA_DISABLED: 'true'
+      AWS_DISABLE_HOST_PREFIX_INJECTION: 'true'
+      AWS_CLI_BIN: aws
+      TERRAFORM_BIN: terraform
+      TF_IN_AUTOMATION: 'true'
+      DATABASE_URL: jdbc:postgresql://localhost:5434/banking
+      DATABASE_USER: banking
+      DATABASE_PASSWORD: banking
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: '1.10.5'
+
+      - name: Verify AWS CLI version
+        run: |
+          aws --version | tee -a "$GITHUB_STEP_SUMMARY"
+          python3 - <<'PY'
+          import re, subprocess
+          text = subprocess.check_output(['aws', '--version'], stderr=subprocess.STDOUT, text=True)
+          version = tuple(map(int, re.search(r'aws-cli/(\d+)\.(\d+)\.(\d+)', text).groups()))
+          assert version >= (2, 35, 0), f'AWS CLI too old: {version}'
+          PY
+
+      - name: Download and verify pinned AWS Emulator package
+        env:
+          EMULATOR_VERSION: '1.0.1192'
+        run: |
+          set -euo pipefail
+          base="https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS"
+          package="aws-emulator_${EMULATOR_VERSION}-1_amd64.deb"
+          curl --fail --location --retry 3 "$base/$package" -o "$RUNNER_TEMP/$package"
+          curl --fail --location --retry 3 "$base/$package.sig" -o "$RUNNER_TEMP/$package.sig"
+          curl --fail --location --retry 3 https://downloads.aws.com/keys/gpg/current.asc -o "$RUNNER_TEMP/aws-emulator-publisher.asc"
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          mkdir -m 700 -p "$GNUPGHOME"
+          gpg --batch --import "$RUNNER_TEMP/aws-emulator-publisher.asc"
+          fingerprint="$(gpg --batch --with-colons --fingerprint 'SSM Publishing' | awk -F: '$1=="fpr" {print $10; exit}')"
+          test "$fingerprint" = '98BCF336A3BE53B734E967C52E5BF49BD940F624'
+          gpg --batch --verify "$RUNNER_TEMP/$package.sig" "$RUNNER_TEMP/$package"
+          mkdir -p "$RUNNER_TEMP/aws-emulator"
+          dpkg-deb -x "$RUNNER_TEMP/$package" "$RUNNER_TEMP/aws-emulator"
+          echo "AWS_EMULATOR_BIN=$RUNNER_TEMP/aws-emulator/opt/aws-emulator/bin/aws-emulator" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/aws-emulator/opt/aws-emulator/bin/aws-emulator" --version
+
+      - name: Start emulator on loopback with telemetry disabled
+        run: scripts/start-aws-emulator.sh
+
+      - name: Verify endpoint isolation and API smoke tests
+        run: |
+          set -euo pipefail
+          export AWS_SHARED_CREDENTIALS_FILE="$HOME/.aws/emulator/9297/emulator_credentials"
+          export AWS_CONFIG_FILE="$HOME/.aws/emulator/9297/config"
+          export AWS_CA_BUNDLE="$HOME/.aws/emulator/9297/ca.pem"
+          unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_AUTHORIZATION_TOKEN AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE || true
+          scripts/verify-aws-endpoint.sh
+          mkdir -p reports/aws-emulator
+          aws sts get-caller-identity > reports/aws-emulator/sts.json
+          bucket="banking-ci-reconcile-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          queue="banking-ci-notify-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          queue_url=''
+          trap 'if [[ -n "$queue_url" ]]; then aws sqs delete-queue --queue-url "$queue_url" >/dev/null 2>&1 || true; fi; aws s3api delete-object --bucket "$bucket" --key report.txt >/dev/null 2>&1 || true; aws s3api delete-bucket --bucket "$bucket" >/dev/null 2>&1 || true' EXIT
+          aws s3api create-bucket --bucket "$bucket" >/dev/null
+          printf 'synthetic reconciliation\n' > "$RUNNER_TEMP/report.txt"
+          aws s3 cp "$RUNNER_TEMP/report.txt" "s3://$bucket/report.txt" >/dev/null
+          aws s3 cp "s3://$bucket/report.txt" "$RUNNER_TEMP/downloaded.txt" >/dev/null
+          cmp "$RUNNER_TEMP/report.txt" "$RUNNER_TEMP/downloaded.txt"
+          aws s3api head-object --bucket "$bucket" --key report.txt > reports/aws-emulator/s3.json
+          queue_url="$(aws sqs create-queue --queue-name "$queue" --query QueueUrl --output text)"
+          aws sqs send-message --queue-url "$queue_url" --message-body 'synthetic-notification' >/dev/null
+          aws sqs receive-message --queue-url "$queue_url" --wait-time-seconds 1 --query 'Messages[0].Body' --output text | grep -Fx 'synthetic-notification'
+
+      - name: AWS SDK adapter integration tests
+        run: scripts/test-banking-aws-emulator.sh
+
+      - name: Banking PostgreSQL regression tests
+        run: |
+          mkdir -p reports/java
+          ./mvnw --batch-mode verify
+          cp target/surefire-reports/TEST-*.xml reports/java/
+
+      - name: Terraform validation, apply, convergence and destroy
+        run: |
+          set -euo pipefail
+          export AWS_SHARED_CREDENTIALS_FILE="$HOME/.aws/emulator/9297/emulator_credentials"
+          export AWS_CONFIG_FILE="$HOME/.aws/emulator/9297/config"
+          export AWS_CA_BUNDLE="$HOME/.aws/emulator/9297/ca.pem"
+          unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE AWS_DEFAULT_PROFILE AWS_WEB_IDENTITY_TOKEN_FILE AWS_ROLE_ARN AWS_ROLE_SESSION_NAME AWS_CONTAINER_CREDENTIALS_RELATIVE_URI AWS_CONTAINER_CREDENTIALS_FULL_URI AWS_CONTAINER_AUTHORIZATION_TOKEN AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE || true
+          scripts/terraform-aws-emulator.sh fmt -check -recursive
+          scripts/terraform-aws-emulator.sh init -backend=false
+          scripts/terraform-aws-emulator.sh validate
+          scripts/terraform-aws-emulator.sh plan -out=lab.tfplan
+          scripts/terraform-aws-emulator.sh apply -auto-approve lab.tfplan
+          scripts/terraform-aws-emulator.sh plan -detailed-exitcode
+          scripts/terraform-aws-emulator.sh destroy -auto-approve
+
+      - name: Upload local emulator evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aws-emulator-evidence-${{ github.run_id }}
+          path: |
+            reports/aws-emulator/**
+            reports/java/**
+            target/surefire-reports/**
+          if-no-files-found: warn
+
+      - name: Stop local emulator
+        if: always()
+        run: scripts/stop-aws-emulator.sh

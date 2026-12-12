@@ -1,0 +1,8 @@
+profile = "production_reference"
+resource_suffix = "prod001"
+enable_cloud_resources = false
+enable_managed_postgres = false
+postgres_server_name = "replace-with-globally-unique-name"
+enable_event_hubs = false
+enable_cloudflare_rules = false
+# Set paid-resource flags only after cost, private network, RPO/RTO and quota review.
