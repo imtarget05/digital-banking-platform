@@ -88,7 +88,7 @@ jobs:
           assert float(json.load(urllib.request.urlopen(request))['balance'])==75
           PY
       - name: Terraform validation
-        uses: hashicorp/setup-terraform@v3
+        uses: hashicorp/setup-terraform@v4
         with:
           terraform_version: 1.10.5
           terraform_wrapper: false
