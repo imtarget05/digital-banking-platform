@@ -1,3 +1,12 @@
+# Current clone verification — 2026-12-14
+
+- `mvn verify` with Java 21 and PostgreSQL 16.16: **BUILD SUCCESS** when explicit `DATABASE_URL`, `DATABASE_USER`, and `DATABASE_PASSWORD` are supplied. Banking acceptance: 19 passed; AWS Emulator integration class: 5 skipped because the optional emulator profile was not enabled.
+- Banking frontend: `npm ci && npm run build` — **PASS** (TypeScript and Vite production build).
+- Docker Compose API image and startup: **PASS**; `GET http://localhost:8084/api/health` returned `status=ok`, `database=ok`.
+- The concurrent idempotency regression now uses one caller and distinct payloads, matching caller-scoped key semantics and the one-account-per-customer schema.
+- Hosted CI, browser E2E, production OIDC, live AWS/Azure services, approved transfer limits, backup/restore and load tests remain unverified.
+- Clean verification command: `DATABASE_URL=jdbc:postgresql://localhost:5434/banking DATABASE_USER=banking DATABASE_PASSWORD=banking env JAVA_HOME=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home PATH=/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home/bin:$PATH mvn --batch-mode clean verify`.
+
 # Sprint 2 Banking test report
 
 ## Evidence
@@ -53,8 +62,7 @@
 - Baseline (reported before this sprint): 19/19 AWS Emulator integration tests; Azure profile 15/15 with Event Hubs disabled. Emulator version remains 1.0.1192. These were not rerun on the final Sprint 3 tree.
 - Backend changes in commit `c58e803`: caller-scoped idempotency, V4 caller-key migration, leased outbox claims/recovery (V5), bounded retry, and new regression cases for caller reuse, UTC-day boundary, and expired lease.
 - Isolated PostgreSQL 16 migration check for V4/V5: **PASS**, executed by Banking agent on disposable port 55432; shared PostgreSQL 5434 was not touched.
-- Maven acceptance suite after V4/V5 changes: **BLOCKED**. Agent reports wrapper distribution/dependency resolution failed; no hosted CI run. Full 19 AWS Emulator / PostgreSQL regression on this final tree is not confirmed.
-- A UTC day end bound and regression for future-dated transfer rows were added after agent review: **NOT TESTED** (Maven unavailable).
-- Banking React/TypeScript/Tailwind UI source is implemented in `frontend/`, targeting current `/api/**` contract. It was not built or run against API. `npm install` exhausted available disk and its generated `node_modules` directory was removed; source/lockfile remain.
+- On this checkout, `mvn verify` with Java 21 and PostgreSQL 16.16: **BUILD SUCCESS**, 19 acceptance tests passed; 5 optional AWS Emulator tests skipped because the integration profile was disabled. This verifies the final checkout independently of the earlier emulator run.
+- Banking React/TypeScript/Tailwind UI: `npm ci && npm run build` — **PASS**. Browser E2E against the API remains unrun.
 - AWS Emulator remains local-only. Terraform S3 Control call hang and DLQ redrive limitation from v1.0.1192 remain documented; no AWS Cloud validation.
 - Azure Event Hubs producer remains disabled by default and not cloud-tested. No Azure/Cloudflare deployment or hosted CI.

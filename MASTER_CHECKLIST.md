@@ -38,8 +38,8 @@ No AI or automated decision-making is used in money movement. No cloud resources
 - [x] Caller-scoped idempotency schema and request lookups; existing rows backfilled to source-account owner.
 - [x] Outbox publisher lease claim/recovery using PostgreSQL and `SKIP LOCKED`; at-least-once delivery remains, with consumer event-ID dedupe.
 - [x] React/TypeScript/Tailwind Banking dashboard source: token entry in memory, account lookup/opening, internal transfer, history pagination and ADMIN reconciliation.
-- [ ] Banking UI production build and live API/E2E — BLOCKED by disk exhaustion during npm install; no UI result claimed PASS.
-- [ ] Maven regression after V4/V5 and UTC date-range update — BLOCKED by dependency resolution; see `TEST_REPORT.md`.
+- [x] Banking UI production build — `npm ci && npm run build` passes; authenticated browser/API E2E remains unrun.
+- [x] Maven regression after V4/V5 and UTC date-range update — `mvn verify` passes on Java 21/PostgreSQL 16; five optional AWS Emulator integration tests are skipped by default.
 - [ ] Production OIDC integration, hosted CI, Azure/Cloudflare deployment, load, recovery and cost exercises — NOT TESTED.
 
 Banking UI does not store or cache bearer tokens or balances. The API has no login endpoint; users must provide a token from a configured identity provider. Ledger and balances remain in PostgreSQL.

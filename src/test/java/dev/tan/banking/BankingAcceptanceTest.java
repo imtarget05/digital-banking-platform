@@ -70,6 +70,7 @@ class BankingAcceptanceTest {
     String account(String customer, String balance) {
         var body=Map.of("customerId",customer,"openingBalance",new BigDecimal(balance),"currency","VND");
         var response=http.exchange("/api/accounts",HttpMethod.POST,new HttpEntity<>(body,auth(customer,"CUSTOMER")),Map.class);
+        assertThat(response.getStatusCode()).as("account creation response: %s", response.getBody()).isEqualTo(HttpStatus.CREATED);
         String id=response.getBody().get("id").toString(); owners.put(id,customer); return id;
     }
     ResponseEntity<Map> transfer(String key,String source,String destination,String amount) {
@@ -243,22 +244,22 @@ class BankingAcceptanceTest {
         } finally { pool.shutdownNow(); }
     }
 
-    @Test void sameIdempotencyKeyAcrossDifferentSourceAccountsHasOneOutcome() throws Exception {
-        String sourceOne=account(UUID.randomUUID().toString(),"100.00");
+    @Test void concurrentDifferentPayloadsWithSameIdempotencyKeyHaveOneOutcome() throws Exception {
+        String owner=UUID.randomUUID().toString();
+        String source=account(owner,"100.00");
         String destinationOne=account(UUID.randomUUID().toString(),"0.00");
-        String sourceTwo=account(UUID.randomUUID().toString(),"100.00");
         String destinationTwo=account(UUID.randomUUID().toString(),"0.00");
         String key=UUID.randomUUID().toString();
         ExecutorService pool=Executors.newFixedThreadPool(2);
         try {
-            var first=pool.submit(()->transfer(key,sourceOne,destinationOne,"10.00"));
-            var second=pool.submit(()->transfer(key,sourceTwo,destinationTwo,"20.00"));
+            var first=pool.submit(()->transfer(key,source,destinationOne,"10.00"));
+            var second=pool.submit(()->transfer(key,source,destinationTwo,"20.00"));
             var a=first.get(15,TimeUnit.SECONDS); var b=second.get(15,TimeUnit.SECONDS);
             assertThat(List.of(a.getStatusCode(),b.getStatusCode())).contains(HttpStatus.CONFLICT);
             assertThat(List.of(a.getStatusCode(),b.getStatusCode()).stream().filter(HttpStatus.OK::equals).count()).isEqualTo(1);
             assertThat(jdbc.queryForObject("SELECT count(*) FROM transfers WHERE idempotency_key=?",Long.class,key)).isEqualTo(1);
-            assertThat(balance(sourceOne).add(balance(destinationOne)).add(balance(sourceTwo)).add(balance(destinationTwo)))
-                .isEqualByComparingTo("200.00");
+            assertThat(balance(source).add(balance(destinationOne)).add(balance(destinationTwo)))
+                .isEqualByComparingTo("100.00");
         } finally { pool.shutdownNow(); }
     }
 
