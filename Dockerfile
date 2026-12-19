@@ -12,7 +12,7 @@ RUN --mount=type=secret,id=maven-settings,required=false \
     else \
       mvn -B -DskipTests package; \
     fi
-FROM eclipse-temurin:21-jre
+FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /src/target/digital-banking-platform-0.1.0.jar app.jar
 EXPOSE 8084
