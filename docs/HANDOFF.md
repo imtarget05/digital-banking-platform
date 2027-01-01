@@ -3,7 +3,8 @@
 - Repository: https://github.com/imtarget05/digital-banking-platform
 - Base SHA: `fdec6f45179698d80deb4c218dff475654e4ede1`
 - Branch: `feat/ledger-conservation-case`
-- Commit: pending local commit; no push, PR, merge, or deployment.
+- Feature/evidence commit: `d338182d493de593b606f25f593bdad80d4860e7`
+- This handoff records that commit; no push, PR, merge, or deployment.
 - Case: synthetic transfer idempotency, concurrent account locking, ledger
   conservation, transactional rollback, and read-only reconciliation.
 
@@ -27,7 +28,7 @@ acceptance suite now runs through the documented wrapper entry point.
   0 failures, 0 errors.
 - Database: fresh disposable PostgreSQL 16-alpine on port 55439; removed after
   the test. Only synthetic identifiers and local HS256 test identities.
-- `git diff --check` — pending final verification.
+- `git diff --check` — **PASS**.
 
 The test intentionally logs a database failure caused by the rollback
 injection; the acceptance assertion passes and confirms no partial transfer
