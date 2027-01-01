@@ -6,7 +6,9 @@
 - Feature/evidence commit: `d338182d493de593b606f25f593bdad80d4860e7`
 - Fresh full verification also ran at exact code SHA
   `54595a719813ee4801271c14dc83a5af81e0d403`; this documentation is a
-  docs-only follow-on. No push, new PR, merge, or deployment.
+  docs-only follow-on. Current final HEAD is
+  `d9e0257ed976c31497ba3d11f596d5ec11d5fefd`. Feature branch was pushed;
+  no PR, merge, or deployment.
 - Case: synthetic transfer idempotency, concurrent account locking, ledger
   conservation, transactional rollback, and read-only reconciliation.
 
