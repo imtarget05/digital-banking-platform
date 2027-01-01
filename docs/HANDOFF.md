@@ -4,7 +4,9 @@
 - Base SHA: `fdec6f45179698d80deb4c218dff475654e4ede1`
 - Branch: `feat/ledger-conservation-case`
 - Feature/evidence commit: `d338182d493de593b606f25f593bdad80d4860e7`
-- This handoff records that commit; no push, PR, merge, or deployment.
+- Fresh full verification also ran at exact code SHA
+  `54595a719813ee4801271c14dc83a5af81e0d403`; this documentation is a
+  docs-only follow-on. No push, new PR, merge, or deployment.
 - Case: synthetic transfer idempotency, concurrent account locking, ledger
   conservation, transactional rollback, and read-only reconciliation.
 
@@ -23,12 +25,17 @@ acceptance suite now runs through the documented wrapper entry point.
 - Before wrapper fix: `./mvnw --batch-mode clean verify` failed with
   `-Dmaven.multiModuleProjectDirectory system property is not set.`
 - After fix: `./mvnw --version` — Maven 3.9.9, Java 21.0.13.1.
-- After fix: `./mvnw --batch-mode clean verify` — **BUILD SUCCESS**;
-  19 acceptance tests passed, 5 optional AWS Emulator tests skipped, 24 total,
-  0 failures, 0 errors.
+- After fix, exact-HEAD rerun: `./mvnw --batch-mode clean verify` — **BUILD
+  SUCCESS** at `54595a719813ee4801271c14dc83a5af81e0d403`; 19 acceptance tests
+  passed, 5 optional AWS Emulator tests skipped, 24 total, 0 failures,
+  0 errors.
 - Database: fresh disposable PostgreSQL 16-alpine on port 55439; removed after
   the test. Only synthetic identifiers and local HS256 test identities.
-- `git diff --check` — **PASS**.
+- The suite covers ledger conservation, concurrent transfer/idempotency,
+  rollback, read-only reconciliation, unauthenticated rejection, owner
+  isolation, and admin-only reconciliation.
+- `git diff --check` — **PASS** on the prior evidence commit; repeat after
+  documentation update.
 
 The test intentionally logs a database failure caused by the rollback
 injection; the acceptance assertion passes and confirms no partial transfer
