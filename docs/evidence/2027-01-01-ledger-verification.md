@@ -42,3 +42,16 @@ The acceptance suite also includes authorization checks:
 `onlyAdminCanRunReconciliationAndTransferLimitIsConfigurable`. These are local
 HTTP acceptance tests with synthetic JWT identities, not production OIDC
 provider verification.
+
+## Product gate follow-up
+
+The repository emulator gate was invoked separately with
+`scripts/test-banking-aws-emulator.sh`. It exited 23 before Maven:
+
+```text
+Missing emulator file: /Users/mainguyenbinhtan/.aws/emulator/9297/emulator_credentials
+```
+
+The local host also had no `aws-emulator` executable or generated
+`~/.aws/emulator/9297/` credentials/config/CA. Therefore the five optional
+AWS emulator acceptance checks remain an exact blocker, not a skipped pass.

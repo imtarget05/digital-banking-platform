@@ -52,6 +52,24 @@ backup/restore, load, browser E2E, and AWS emulator behavior remain unverified.
 Next run hosted CI on the review SHA and decide whether a PR should be opened;
 do not treat the five skipped tests as evidence.
 
+### Product gate: AWS emulator checks
+
+The repository gate was exercised at
+`1c39834186bc106f2108164cb3cfb9631a02870d`:
+
+```text
+scripts/test-banking-aws-emulator.sh
+Missing emulator file: ~/.aws/emulator/9297/emulator_credentials
+exit 23
+```
+
+The local `aws-emulator` binary was not found and
+`~/.aws/emulator/9297/` did not exist. The five tests in
+`AwsEmulatorAdapterIntegrationTest` are therefore documented as blocked,
+not passed. They require the repository-supported loopback emulator,
+generated credentials/config/CA at port 9297, and a disposable PostgreSQL
+database. No AWS account, live money, or cloud service was used.
+
 ## Portfolio article
 
 **Money Conservation across Concurrent Transfers** — compare serialized
